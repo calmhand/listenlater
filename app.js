@@ -9,6 +9,24 @@ const CROSS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 5.5 9 9
 const TICK = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5 8.2 15 16 5.5"/></svg>';
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 
+/* ---------- motion (all of it is skipped under prefers-reduced-motion) ---------- */
+const SLOW = 550, MID = 380, EASE = 'cubic-bezier(.3,.2,.2,1)';
+// the first few items rise in one after another
+const rise = els => els.slice(0, 12).forEach((e, i) => { e.classList.add('rise'); e.style.setProperty('--d', Math.min(i, 8)); });
+function restartClass(e, cls) { e.classList.remove(cls); void e.offsetWidth; e.classList.add(cls); }
+// run a layout change, then glide what is on screen from its old place to its new one
+function glide(els, change) {
+  if (calm.matches) return change();
+  const near = els.map(e => [e, e.getBoundingClientRect()]).filter(([, r]) => r.bottom > -300 && r.top < innerHeight + 300);
+  change();
+  for (const [e] of near) for (const a of e.getAnimations()) if (a.id === 'glide') a.cancel();
+  for (const [e, was] of near) {
+    if (!e.isConnected) continue;
+    const now = e.getBoundingClientRect(), x = was.left - now.left, y = was.top - now.top;
+    if (x || y) e.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: 'none' }], { duration: SLOW, easing: EASE, id: 'glide' });
+  }
+}
+
 /* ---------- storage ---------- */
 const load = key => { try { const v = JSON.parse(localStorage.getItem(key)); return isObj(v) ? v : {}; } catch { return {}; } };
 const save = (key, v) => {
@@ -49,8 +67,10 @@ function visible() {
 /* ---------- tiles ---------- */
 const covers = new IntersectionObserver(entries => {
   for (const e of entries) if (e.isIntersecting) {
-    e.target.style.backgroundImage = `url(./img/${e.target.dataset.s}.webp)`;
-    covers.unobserve(e.target);
+    const c = e.target, src = `./img/${c.dataset.s}.webp`, img = new Image();
+    covers.unobserve(c);
+    img.onload = () => { c.style.backgroundImage = `url(${src})`; c.classList.add('in'); };
+    img.src = src;
   }
 }, { rootMargin: '600px' });
 
@@ -95,12 +115,22 @@ function section(g, items) {
   return s;
 }
 // tiles only exist while their section is open
-function show(s, open) {
+function show(s, open, animate) {
   const grid = s.lastChild;
+  s.anim?.cancel(); s.anim = null;
   s.querySelector('.gh').setAttribute('aria-expanded', open);
-  grid.hidden = !open;
-  for (const c of grid.querySelectorAll('.cv')) covers.unobserve(c);
-  grid.replaceChildren(...(open ? s.items.map(tile) : []));
+  const fill = () => {
+    grid.hidden = !open;
+    for (const c of grid.querySelectorAll('.cv')) covers.unobserve(c);
+    grid.replaceChildren(...(open ? s.items.map(tile) : []));
+  };
+  if (!animate || calm.matches) return fill();
+  if (open) { fill(); rise([...grid.children]); }
+  // a long section only needs to move by about a screen; the rest is out of sight
+  const tall = { height: Math.min(grid.offsetHeight, innerHeight) + 'px', overflow: 'hidden' };
+  const shut = { height: '0px', paddingTop: '0px', paddingBottom: '0px', overflow: 'hidden' };
+  s.anim = grid.animate(open ? [shut, tall] : [{ ...tall, opacity: 1 }, { ...shut, opacity: 0 }], { duration: SLOW, easing: EASE });
+  if (!open) s.anim.onfinish = fill;
 }
 function remember(g, open) {
   if (query()) { open ? closedInSearch.delete(g) : closedInSearch.add(g); return; }
@@ -119,7 +149,9 @@ function chrome() {
   const counts = [albums.filter(x => !done[x.i] && inWho(x)).length, n, albums.filter(x => !done[x.i] && cul(x)).length];
   for (const t of [0, 1, 2]) {
     const b = $('t' + t), on = ui.tab === t;
-    b.lastElementChild.textContent = counts[t];
+    const badge = b.lastElementChild, was = badge.textContent;
+    badge.textContent = counts[t];
+    if (was && was !== String(counts[t])) restartClass(badge, 'bump');
     b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1;
     if (on) $('panel').setAttribute('aria-labelledby', b.id);
   }
@@ -147,7 +179,7 @@ function chrome() {
   slide();
 }
 
-function draw() {
+function draw(enter) {
   covers.disconnect();
   $('sort').options[0].textContent = ui.tab === 1 ? 'Recently listened' : 'By genre';
   const v = visible(), list = $('list');
@@ -162,12 +194,13 @@ function draw() {
   } else {
     const grid = el('div', 'grid'); grid.append(...v.map(tile)); list.replaceChildren(grid);
   }
+  if (enter) rise([...(list.querySelector(':scope > .grid') || list).children]);
   chrome();
 }
 function redraw() { const y = scrollY; draw(); scrollTo(0, y); }
 // after a filter change, go back to the start of the list if it has scrolled past
-function restart() {
-  draw();
+function restart(enter) {
+  draw(enter);
   const bar = innerWidth >= 860 ? document.querySelector('.controls').offsetHeight : document.querySelector('.views').offsetHeight + document.querySelector('.filters').offsetHeight;
   const y = $('panel').getBoundingClientRect().top + scrollY - bar;
   if (scrollY > y) scrollTo(0, y);
@@ -184,8 +217,13 @@ const put = (key, v) => { if (v) done[key] = v; else delete done[key]; };
 function toast(msg, undo) {
   $('toast').firstElementChild.textContent = msg;
   $('undo').hidden = !undo; $('toast').classList.toggle('plain', !undo);
-  $('toast').hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; last = null; }, 5000);
+  $('toast').hidden = false; $('toast').classList.remove('out');
+  clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 5000);
+}
+function hideToast() {
+  last = null; clearTimeout(toastTimer);
+  $('toast').classList.add('out');
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, calm.matches ? 0 : MID);
 }
 
 function check(btn, byKeyboard) {
@@ -195,19 +233,21 @@ function check(btn, byKeyboard) {
   put(i, on ? Date.now() : 0); save('al-done', done);
   btn.setAttribute('aria-pressed', on);
   box.classList.add('go');
-  const near = box.nextElementSibling || box.previousElementSibling;
   setTimeout(() => {
     if (!box.isConnected) return;
-    const s = box.closest('section');
-    box.remove();
-    if (s) {
-      s.items = s.items.filter(x => x.i !== i);
-      s.querySelector('.gh span').textContent = s.items.length;
-      if (!s.items.length) s.remove();
-    }
-    if ($('list').querySelector('.al, section')) chrome(); else draw();
+    const s = box.closest('section'), rest = [...box.parentElement.children].filter(e => !e.classList.contains('go') || e === box);
+    const near = rest[rest.indexOf(box) + 1] || rest[rest.indexOf(box) - 1];
+    glide([...box.parentElement.children, ...sections().filter(x => x !== s)], () => {
+      box.remove();
+      if (s) {
+        s.items = s.items.filter(x => x.i !== i);
+        s.querySelector('.gh span').textContent = s.items.length;
+        if (!s.items.length) s.remove();
+      }
+      if ($('list').querySelector('.al, section')) chrome(); else draw(true);
+    });
     if (byKeyboard) (near ? near.querySelector('.ck') : $('panel')).focus();
-  }, calm.matches ? 0 : 190);
+  }, calm.matches ? 0 : SLOW + 60);
   toast((on ? 'Listened: ' : 'Back to To listen: ') + byId[i].t, true);
 }
 
@@ -224,24 +264,26 @@ $('list').addEventListener('click', e => {
   const head = e.target.closest('.gh'), ck = e.target.closest('.ck'), tg = e.target.closest('.tag');
   if (head) {
     const s = head.closest('section'), open = !isOpen(s.dataset.g);
-    remember(s.dataset.g, open); saveUi(); show(s, open); chrome();
+    remember(s.dataset.g, open); saveUi(); show(s, open, true); chrome();
   } else if (ck) check(ck, e.detail === 0);
   else if (tg) tag(tg);
 });
 $('all').onclick = () => {
   const open = !allOpen();
-  for (const s of sections()) { remember(s.dataset.g, open); show(s, open); }
+  for (const s of sections()) { remember(s.dataset.g, open); show(s, open); if (open) rise([...s.lastChild.children]); }
   saveUi(); chrome();
 };
 $('undo').onclick = () => {
   if (!last) return;
-  put(last.i, last.at); save('al-done', done); last = null;
-  $('toast').hidden = true; clearTimeout(toastTimer);
-  redraw(); $('panel').focus({ preventScroll: true });
+  const { i, at } = last;
+  put(i, at); save('al-done', done); hideToast(); redraw();
+  const back = $('list').querySelector(`.al[data-i="${i}"]`);
+  if (back) rise([back]);
+  $('panel').focus({ preventScroll: true });
 };
 $('edit').onclick = () => { edit = !edit; redraw(); };
 
-for (const t of [0, 1, 2]) $('t' + t).onclick = () => { ui.tab = t; edit = false; saveUi(); draw(); scrollTo(0, 0); };
+for (const t of [0, 1, 2]) $('t' + t).onclick = () => { ui.tab = t; edit = false; saveUi(); draw(true); scrollTo(0, 0); };
 document.querySelector('.track').addEventListener('keydown', e => {
   const order = [0, 2, 1], at = order.indexOf(ui.tab);
   const to = { ArrowRight: (at + 1) % 3, ArrowLeft: (at + 2) % 3, Home: 0, End: 2 }[e.key];
@@ -252,7 +294,7 @@ document.querySelector('.track').addEventListener('keydown', e => {
 function search(v, now) {
   ui.q = v; closedInSearch = new Set(); saveUi(); $('q-clear').hidden = !v;
   clearTimeout(searchTimer);
-  if (now) restart(); else searchTimer = setTimeout(restart, 140);
+  if (now) restart(true); else searchTimer = setTimeout(restart, 140);
 }
 $('q').oninput = () => search($('q').value);
 $('q').onkeydown = e => { if (e.key === 'Enter') $('q').blur(); };
@@ -262,7 +304,7 @@ function pick(k, v) {
   ui[k] = v;
   if (k === 'sort' && v === 'mix') shuffle();
   if (k === 'genre' && v) { closedInSearch.delete(v); if (!ui.open.includes(v)) ui.open.push(v); }
-  saveUi(); restart();
+  saveUi(); restart(true);
 }
 for (const k of ['who', 'cul', 'genre', 'sort']) $(k).onchange = () => pick(k, $(k).value);
 document.querySelector('.filters').addEventListener('click', e => {
@@ -334,7 +376,7 @@ async function start() {
   $('genre').append(...genres.map(g => { const o = el('option', '', g); o.value = g; return o; }));
   for (const k of ['who', 'cul', 'genre', 'sort']) if (![...$(k).options].some(o => o.value === ui[k])) ui[k] = DEFAULTS[k];
   $('q').value = ui.q;
-  shuffle(); draw();
+  shuffle(); draw(true);
 }
 start();
 })();
