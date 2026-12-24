@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ListenLater!</title>
+<meta name="description" content="ListenLater! is a checklist of albums to hear, by genre.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#171717">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23d4ed79'/%3E%3Cpath d='M9 16.5l5 5 9-11' fill='none' stroke='%23171717' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;700&family=Geist+Mono:wght@500&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header class="wrap">
+  <div class="head">
+    <h1>ListenLater!</h1>
+    <div class="menu">
+      <button id="menu-btn" class="pill" type="button" aria-expanded="false" aria-controls="menu">Backup</button>
+      <div id="menu" hidden>
+        <p>Export a backup to keep your checkmarks safe or move them to another device.</p>
+        <button id="export" class="pill" type="button">Export</button>
+        <button id="import" class="pill" type="button">Import</button>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+  </div>
+  <p id="prog">Loading albums…</p>
+  <div class="bar" aria-hidden="true"><i id="fill"></i></div>
+  <p id="note">Checkmarks are saved on this device only.</p>
+</header>
+
+<div class="controls">
+  <div class="views">
+    <div class="track" role="tablist" aria-label="View">
+      <span id="thumb" aria-hidden="true"></span>
+      <button id="t0" role="tab" type="button" aria-controls="panel">To listen <small></small></button>
+      <button id="t2" role="tab" type="button" aria-controls="panel">Black &amp; POC <small></small></button>
+      <button id="t1" role="tab" type="button" aria-controls="panel">Listened <small></small></button>
+    </div>
+  </div>
+  <div class="find">
+    <div class="search">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
+      <input id="q" type="search" placeholder="Album, artist or year" aria-label="Search by album, artist or year" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <button id="q-clear" class="x" type="button" aria-label="Clear search" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg></button>
+    </div>
+  </div>
+  <div class="filters" role="group" aria-label="Filters and sort">
+    <div class="pick" data-k="who"><span class="lab"></span><select id="who" aria-label="Which albums">
+      <option value="new">New artists</option><option value="mine">Artists I added</option><option value="artist">Artists I've saved before</option><option value="saved">Already in my library</option><option value="">Everything</option></select></div>
+    <div class="pick" data-k="cul"><span class="lab"></span><select id="cul" aria-label="Which artists">
+      <option value="">All Black &amp; POC artists</option><option value="b">Black artists</option><option value="p">Other artists of color</option></select></div>
+    <div class="pick" data-k="genre"><span class="lab"></span><select id="genre" aria-label="Genre"><option value="">All genres</option></select></div>
+    <div class="pick" data-k="sort"><span class="lab"></span><select id="sort" aria-label="Sort">
+      <option value="genre">By genre</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="az">Artist A to Z</option><option value="mix">Shuffle</option></select></div>
+  </div>
+</div>
+
+<main id="panel" class="wrap" role="tabpanel" tabindex="-1">
+  <div id="about" hidden>
+    <p>Albums led or co-led by artists whose background is publicly documented. The list may be incomplete. Use Edit to add or remove an artist.</p>
+  </div>
+  <div class="tally">
+    <p id="sum" role="status"></p>
+    <button id="edit" class="pill" type="button" aria-pressed="false" hidden>Edit list</button>
+    <button id="all" class="pill" type="button" hidden>Expand all</button>
+  </div>
+  <div id="list"></div>
+  <noscript><p class="none">This page needs JavaScript to show the albums.</p></noscript>
+</main>
+
+<div id="toast" hidden><span role="status"></span><button id="undo" class="pill" type="button">Undo</button></div>
+<script src="./app.js" defer></script>
+</body>
+</html>
